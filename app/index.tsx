@@ -1,8 +1,7 @@
-import { doc, getDoc } from 'firebase/firestore';
-import { setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { db } from '@/src/services/firebase';
 
@@ -15,15 +14,26 @@ const TEST_EMPLOYEE = {
 };
 
 export default function TandaScreen() {
-  const [employeeId, setEmployeeId] = useState(TEST_EMPLOYEE.id);
+  const [employeeId, setEmployeeId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
+  const keypadWidth = isTablet ? 470 : 320;
+  const keyWidth = isTablet ? 145 : 98;
+  const keyHeight = isTablet ? 82 : 62;
+  const titleSize = isTablet ? 56 : 40;
 
   useEffect(() => {
     const seedTestEmployee = async () => {
+      if (!__DEV__) return;
       try {
+        const employeeRef = doc(db, 'employees', TEST_EMPLOYEE.id);
+        const employeeSnap = await getDoc(employeeRef);
+        if (employeeSnap.exists()) return;
+
         await setDoc(
-          doc(db, 'employees', TEST_EMPLOYEE.id),
+          employeeRef,
           {
             name: TEST_EMPLOYEE.name,
             email: TEST_EMPLOYEE.email,
@@ -103,37 +113,45 @@ export default function TandaScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.brand}>TIMETRACKER PRO</Text>
-      <Text style={styles.title}>BIENVENIDO</Text>
+      <Text style={[styles.title, { fontSize: titleSize }]}>BIENVENIDO</Text>
       <Text style={styles.subtitle}>Por favor ingresa tu ID de Empleado</Text>
 
-      <View style={styles.pinBox}>
-        <Text style={styles.pinText}>{employeeId ? '•'.repeat(employeeId.length) : '••••••••'}</Text>
+      <View style={[styles.pinBox, { width: isTablet ? 380 : 280, height: isTablet ? 60 : 50 }]}>
+        <Text style={[styles.pinText, { fontSize: isTablet ? 34 : 26 }]}>
+          {employeeId}
+        </Text>
       </View>
       <Text style={styles.pinLabel}>ID Empleado</Text>
 
-      <View style={styles.keypad}>
+      <View style={[styles.keypad, { width: keypadWidth }]}>
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((key) => (
-          <Pressable key={key} style={styles.key} onPress={() => handleNumberPress(key)}>
-            <Text style={styles.keyText}>{key}</Text>
+          <Pressable key={key} style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={() => handleNumberPress(key)}>
+            <Text style={[styles.keyText, { fontSize: isTablet ? 46 : 32 }]}>{key}</Text>
           </Pressable>
         ))}
 
-        <View style={styles.emptyCell} />
-        <Pressable style={styles.key} onPress={() => handleNumberPress('0')}>
-          <Text style={styles.keyText}>0</Text>
+        <View style={[styles.emptyCell, { width: keyWidth, height: keyHeight }]} />
+        <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={() => handleNumberPress('0')}>
+          <Text style={[styles.keyText, { fontSize: isTablet ? 46 : 32 }]}>0</Text>
         </Pressable>
-        <Pressable style={styles.key} onPress={handleBackspace}>
-          <Text style={styles.keyText}>⌫</Text>
+        <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={handleBackspace}>
+          <Text style={[styles.keyText, { fontSize: isTablet ? 42 : 30 }]}>⌫</Text>
         </Pressable>
       </View>
 
-      <View style={styles.secondaryActions}>
-        <Pressable style={styles.sideButton} onPress={handleClear}>
+      <View style={[styles.secondaryActions, { width: keypadWidth }]}>
+        <Pressable style={[styles.sideButton, { width: keyWidth, height: isTablet ? 92 : 78 }]} onPress={handleClear}>
           <Text style={styles.sideButtonText}>C</Text>
         </Pressable>
       </View>
 
-      <Pressable style={[styles.submitButton, isLoading && styles.submitButtonDisabled]} onPress={() => void handleSubmit()}>
+      <Pressable
+        style={[
+          styles.submitButton,
+          { width: keypadWidth, height: isTablet ? 74 : 58 },
+          isLoading && styles.submitButtonDisabled,
+        ]}
+        onPress={() => void handleSubmit()}>
         {isLoading ? <ActivityIndicator color="#e7fff2" /> : <Text style={styles.submitText}>INGRESAR ✓</Text>}
       </Pressable>
     </View>
@@ -158,7 +176,6 @@ const styles = StyleSheet.create({
   title: {
     color: '#ffffff',
     textAlign: 'center',
-    fontSize: 40,
     fontWeight: '700',
   },
   subtitle: {
@@ -180,8 +197,8 @@ const styles = StyleSheet.create({
   },
   pinText: {
     color: '#f1fffa',
-    fontSize: 22,
-    letterSpacing: 4,
+    letterSpacing: 1,
+    fontWeight: '700',
   },
   pinLabel: {
     color: '#a9c6bc',
@@ -192,25 +209,23 @@ const styles = StyleSheet.create({
   },
   keypad: {
     alignSelf: 'center',
-    width: 300,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
   key: {
-    width: 92,
-    height: 54,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0.26)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   keyText: {
     color: '#ffffff',
-    fontSize: 30,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowRadius: 2,
     fontWeight: '500',
   },
   emptyCell: {
@@ -219,31 +234,26 @@ const styles = StyleSheet.create({
   },
   secondaryActions: {
     alignSelf: 'center',
-    width: 300,
     flexDirection: 'row',
     justifyContent: 'flex-end',
     marginTop: 10,
   },
   sideButton: {
-    width: 92,
-    height: 72,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0.26)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   sideButtonText: {
     color: '#ffffff',
-    fontSize: 34,
+    fontSize: 36,
     fontWeight: '600',
   },
   submitButton: {
     alignSelf: 'center',
     marginTop: 18,
-    width: 300,
-    height: 52,
     borderRadius: 26,
     backgroundColor: '#0fa25b',
     justifyContent: 'center',

@@ -3,9 +3,10 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { addDoc, collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { db, storage } from '@/src/services/firebase';
+import { setLatestCapturedPhotoUri, setLatestUploadData } from '@/src/state/capturePhoto';
 
 type CameraPicture = {
   uri: string;
@@ -24,22 +25,23 @@ export default function CaptureScreen() {
   const resolvedAction = actionType === 'check_out' ? 'check_out' : 'check_in';
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
-  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
 
   const timerAnimation = useRef(new Animated.Value(0)).current;
-  const [status, setStatus] = useState('Presiona el boton para iniciar la captura.');
+  const [status, setStatus] = useState('Centra el rostro y presiona capturar.');
   const [isCapturing, setIsCapturing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCounting, setIsCounting] = useState(false);
-  const [countdown, setCountdown] = useState(3);
 
   const ringScale = timerAnimation.interpolate({
     inputRange: [0, 1],
     outputRange: [1, 1.15],
   });
-  const ringOpacity = timerAnimation.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.8, 0.15],
+  const ringColor = timerAnimation.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: ['#ef4444', '#f59e0b', '#22c55e'],
   });
 
   const uriToBlob = useCallback((uri: string): Promise<Blob> => {
@@ -61,6 +63,7 @@ export default function CaptureScreen() {
         quality: 0.35,
         skipProcessing: true,
       })) as CameraPicture;
+      setLatestCapturedPhotoUri(photo.uri);
       setStatus('Foto capturada correctamente.');
       return photo;
     } catch (error) {
@@ -94,7 +97,7 @@ export default function CaptureScreen() {
 
         setStatus('Guardando registro...');
 
-        await addDoc(collection(db, 'attendance_records'), {
+        const attendanceRef = await addDoc(collection(db, 'attendance_records'), {
           employeeId,
           employeeNameSnapshot: employeeName ?? '',
           employeeEmailSnapshot: employeeEmail ?? '',
@@ -115,6 +118,12 @@ export default function CaptureScreen() {
           { merge: true }
         );
 
+        setLatestUploadData({
+          photoUrl,
+          attendanceRecordId: attendanceRef.id,
+          savedAt: now.toISOString(),
+        });
+
         router.replace({
           pathname: '/success' as never,
           params: {
@@ -124,6 +133,9 @@ export default function CaptureScreen() {
             photoUri: photo.uri,
           },
         });
+      } catch (error) {
+        console.error(error);
+        setStatus('No se pudo guardar el registro. Intenta nuevamente.');
       } finally {
         setIsSaving(false);
       }
@@ -134,8 +146,7 @@ export default function CaptureScreen() {
   const startCountdownAndCapture = useCallback(() => {
     if (isCounting || isCapturing || isSaving) return;
     setIsCounting(true);
-    setCountdown(3);
-    setStatus('Mantente quieto. Captura en 3...');
+    setStatus('Preparando captura...');
     timerAnimation.setValue(0);
 
     Animated.timing(timerAnimation, {
@@ -145,34 +156,21 @@ export default function CaptureScreen() {
       useNativeDriver: false,
     }).start();
 
-    countdownRef.current = setInterval(() => {
-      setCountdown((prev) => {
-        const next = prev - 1;
-        if (next <= 0) {
-          if (countdownRef.current) {
-            clearInterval(countdownRef.current);
-            countdownRef.current = null;
-          }
-          setStatus('Capturando foto...');
-          void captureNow().then((photo) => {
-            if (photo) {
-              void finishAndSave(photo);
-            }
-            setIsCounting(false);
-            setCountdown(3);
-            timerAnimation.setValue(0);
-          });
-          return 0;
+    timeoutRef.current = setTimeout(() => {
+      setStatus('Capturando foto...');
+      void captureNow().then((photo) => {
+        if (photo) {
+          void finishAndSave(photo);
         }
-        setStatus(`Mantente quieto. Captura en ${next}...`);
-        return next;
+        setIsCounting(false);
+        timerAnimation.setValue(0);
       });
-    }, 1000);
+    }, 3000);
   }, [captureNow, finishAndSave, isCapturing, isCounting, isSaving, timerAnimation]);
 
   useEffect(() => {
     return () => {
-      if (countdownRef.current) clearInterval(countdownRef.current);
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
   }, []);
 
@@ -201,40 +199,51 @@ export default function CaptureScreen() {
         <Text style={styles.backText}>←</Text>
       </Pressable>
 
-      <Text style={styles.header}>
+      <Text style={[styles.header, { fontSize: isTablet ? 44 : 30 }]}>
         {resolvedAction === 'check_in' ? 'REGISTRANDO ENTRADA' : 'REGISTRANDO SALIDA'}
       </Text>
       <Text style={styles.subHeader}>Empleado ID: {employeeId ?? '-'}</Text>
 
-      <View style={styles.card}>
+      <View style={[styles.card, { width: isTablet ? 520 : 330, height: isTablet ? 360 : 320 }]}>
         <Animated.View
           pointerEvents="none"
           style={[
             styles.timerRing,
             {
+              borderColor: ringColor,
               transform: [{ scale: ringScale }],
-              opacity: ringOpacity,
             },
           ]}
         />
-        <View style={styles.faceRing}>
-          <CameraView ref={cameraRef} style={styles.camera} facing="front" />
+        <View style={[styles.faceRing, { width: isTablet ? 250 : 220, height: isTablet ? 250 : 220, borderRadius: isTablet ? 125 : 110 }]}>
+          <CameraView ref={cameraRef} style={[styles.camera, { width: isTablet ? 238 : 210, height: isTablet ? 238 : 210, borderRadius: isTablet ? 119 : 105 }]} facing="front" />
         </View>
       </View>
 
       <Text style={styles.statusText}>{status}</Text>
-      <Text style={styles.progressText}>
-        {isCounting ? `Temporizador: ${countdown}s` : 'Listo para capturar'}
-      </Text>
 
       <Pressable
-        style={[styles.primaryButton, (isCounting || isCapturing || isSaving) && styles.primaryButtonDisabled]}
+        style={[
+          styles.primaryButton,
+          { width: isTablet ? 320 : 260, height: isTablet ? 62 : 54 },
+          (isCounting || isCapturing || isSaving) && styles.primaryButtonDisabled,
+        ]}
         onPress={startCountdownAndCapture}
         disabled={isCounting || isCapturing || isSaving}>
         <Text style={styles.primaryButtonText}>
           {isSaving ? 'Guardando...' : isCounting ? 'Preparando captura...' : 'Tomar foto'}
         </Text>
       </Pressable>
+
+      {isSaving ? (
+        <View style={styles.uploadOverlay}>
+          <View style={styles.uploadCard}>
+            <ActivityIndicator size="large" color="#22c55e" />
+            <Text style={styles.uploadTitle}>Subiendo foto...</Text>
+            <Text style={styles.uploadSubtitle}>No cierres la app durante este proceso.</Text>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -290,10 +299,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   card: {
-    width: 320,
-    height: 320,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.09)',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
@@ -306,12 +313,8 @@ const styles = StyleSheet.create({
     height: 250,
     borderRadius: 125,
     borderWidth: 8,
-    borderColor: '#21cf79',
   },
   faceRing: {
-    width: 220,
-    height: 220,
-    borderRadius: 110,
     borderWidth: 8,
     overflow: 'hidden',
     alignItems: 'center',
@@ -319,9 +322,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#041712',
   },
   camera: {
-    width: 210,
-    height: 210,
-    borderRadius: 105,
   },
   statusText: {
     color: '#e9fff5',
@@ -329,18 +329,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 16,
   },
-  progressText: {
-    color: '#9ad7be',
-    marginTop: 6,
-    marginBottom: 14,
-    fontSize: 14,
-  },
   primaryButton: {
     backgroundColor: '#14a460',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
     borderRadius: 999,
     marginTop: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   primaryButtonDisabled: {
     opacity: 0.75,
@@ -349,5 +343,32 @@ const styles = StyleSheet.create({
     color: '#ecfff5',
     fontWeight: '700',
     fontSize: 16,
+  },
+  uploadOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(1, 8, 6, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  uploadCard: {
+    width: 280,
+    paddingVertical: 20,
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    backgroundColor: 'rgba(11, 34, 28, 0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(143, 255, 201, 0.28)',
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadTitle: {
+    color: '#eafff2',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  uploadSubtitle: {
+    color: '#b6d8c9',
+    fontSize: 13,
+    textAlign: 'center',
   },
 });
