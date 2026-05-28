@@ -1,7 +1,7 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { db } from '@/src/services/firebase';
 
@@ -16,6 +16,11 @@ const TEST_EMPLOYEE = {
 export default function TandaScreen() {
   const [employeeId, setEmployeeId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [errorModal, setErrorModal] = useState<{ visible: boolean; title: string; message: string }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
   const router = useRouter();
   const { width } = useWindowDimensions();
   const isTablet = width >= 768;
@@ -65,7 +70,11 @@ export default function TandaScreen() {
 
   const handleSubmit = async () => {
     if (!employeeId) {
-      Alert.alert('ID requerido', 'Por favor ingresa tu ID de empleado.');
+      setErrorModal({
+        visible: true,
+        title: 'ID requerido',
+        message: 'Por favor ingresa tu ID de empleado.',
+      });
       return;
     }
 
@@ -76,7 +85,11 @@ export default function TandaScreen() {
       const employeeSnap = await getDoc(employeeRef);
 
       if (!employeeSnap.exists()) {
-        Alert.alert('Usuario no registrado', 'El codigo ingresado no existe en la base de empleados.');
+        setErrorModal({
+          visible: true,
+          title: 'Usuario no registrado',
+          message: 'El codigo ingresado no existe en la base de empleados.',
+        });
         return;
       }
 
@@ -87,7 +100,11 @@ export default function TandaScreen() {
         lastAction?: 'check_in' | 'check_out';
       };
       if (employeeData.active === false) {
-        Alert.alert('Usuario inactivo', 'Este empleado esta inactivo. Contacta al administrador.');
+        setErrorModal({
+          visible: true,
+          title: 'Usuario inactivo',
+          message: 'Este empleado esta inactivo. Contacta al administrador.',
+        });
         return;
       }
 
@@ -104,7 +121,11 @@ export default function TandaScreen() {
       });
     } catch (error) {
       console.error(error);
-      Alert.alert('Error', 'No se pudo validar el empleado. Intenta nuevamente.');
+      setErrorModal({
+        visible: true,
+        title: 'Error',
+        message: 'No se pudo validar el empleado. Intenta nuevamente.',
+      });
     } finally {
       setIsLoading(false);
     }
@@ -112,48 +133,62 @@ export default function TandaScreen() {
 
   return (
     <View style={styles.container}>
+      <View style={styles.glowTop} />
+      <View style={styles.glowBottom} />
+
       <Text style={styles.brand}>TIMETRACKER PRO</Text>
-      <Text style={[styles.title, { fontSize: titleSize }]}>BIENVENIDO</Text>
-      <Text style={styles.subtitle}>Por favor ingresa tu ID de Empleado</Text>
 
-      <View style={[styles.pinBox, { width: isTablet ? 380 : 280, height: isTablet ? 60 : 50 }]}>
-        <Text style={[styles.pinText, { fontSize: isTablet ? 34 : 26 }]}>
-          {employeeId}
-        </Text>
-      </View>
-      <Text style={styles.pinLabel}>ID Empleado</Text>
+      <View style={[styles.panel, { width: isTablet ? 640 : 350 }]}>
+        <Text style={[styles.title, { fontSize: titleSize }]}>BIENVENIDO</Text>
+        <Text style={styles.subtitle}>Ingresa tu ID para registrar asistencia</Text>
 
-      <View style={[styles.keypad, { width: keypadWidth }]}>
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((key) => (
-          <Pressable key={key} style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={() => handleNumberPress(key)}>
-            <Text style={[styles.keyText, { fontSize: isTablet ? 46 : 32 }]}>{key}</Text>
+        <View style={[styles.pinBox, { width: isTablet ? 460 : 290, height: isTablet ? 66 : 52 }]}>
+          <Text style={[styles.pinText, { fontSize: isTablet ? 34 : 26 }]}>
+            {employeeId || '--------'}
+          </Text>
+        </View>
+        <Text style={styles.pinLabel}>ID EMPLEADO</Text>
+
+        <View style={[styles.keypad, { width: keypadWidth }]}>
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((key) => (
+            <Pressable key={key} style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={() => handleNumberPress(key)}>
+              <Text style={[styles.keyText, { fontSize: isTablet ? 44 : 30 }]}>{key}</Text>
+            </Pressable>
+          ))}
+
+          <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={handleClear}>
+            <Text style={[styles.keyText, { fontSize: isTablet ? 24 : 20 }]}>C</Text>
           </Pressable>
-        ))}
+          <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={() => handleNumberPress('0')}>
+            <Text style={[styles.keyText, { fontSize: isTablet ? 44 : 30 }]}>0</Text>
+          </Pressable>
+          <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={handleBackspace}>
+            <Text style={[styles.keyText, { fontSize: isTablet ? 30 : 24 }]}>⌫</Text>
+          </Pressable>
+        </View>
 
-        <View style={[styles.emptyCell, { width: keyWidth, height: keyHeight }]} />
-        <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={() => handleNumberPress('0')}>
-          <Text style={[styles.keyText, { fontSize: isTablet ? 46 : 32 }]}>0</Text>
-        </Pressable>
-        <Pressable style={[styles.key, { width: keyWidth, height: keyHeight }]} onPress={handleBackspace}>
-          <Text style={[styles.keyText, { fontSize: isTablet ? 42 : 30 }]}>⌫</Text>
+        <Pressable
+          style={[
+            styles.submitButton,
+            { width: keypadWidth, height: isTablet ? 74 : 58 },
+            isLoading && styles.submitButtonDisabled,
+          ]}
+          onPress={() => void handleSubmit()}>
+          {isLoading ? <ActivityIndicator color="#e7fff2" /> : <Text style={styles.submitText}>INGRESAR</Text>}
         </Pressable>
       </View>
 
-      <View style={[styles.secondaryActions, { width: keypadWidth }]}>
-        <Pressable style={[styles.sideButton, { width: keyWidth, height: isTablet ? 92 : 78 }]} onPress={handleClear}>
-          <Text style={styles.sideButtonText}>C</Text>
-        </Pressable>
-      </View>
-
-      <Pressable
-        style={[
-          styles.submitButton,
-          { width: keypadWidth, height: isTablet ? 74 : 58 },
-          isLoading && styles.submitButtonDisabled,
-        ]}
-        onPress={() => void handleSubmit()}>
-        {isLoading ? <ActivityIndicator color="#e7fff2" /> : <Text style={styles.submitText}>INGRESAR ✓</Text>}
-      </Pressable>
+      <Modal visible={errorModal.visible} transparent animationType="fade" onRequestClose={() => setErrorModal((prev) => ({ ...prev, visible: false }))}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{errorModal.title}</Text>
+            <Text style={styles.modalMessage}>{errorModal.message}</Text>
+            <Pressable style={styles.modalButton} onPress={() => setErrorModal((prev) => ({ ...prev, visible: false }))}>
+              <Text style={styles.modalButtonText}>ENTENDIDO</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -162,50 +197,80 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: 22,
-    justifyContent: 'flex-start',
-    paddingTop: 36,
-    backgroundColor: '#08221c',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#051812',
+  },
+  glowTop: {
+    position: 'absolute',
+    top: -80,
+    left: -40,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(31, 199, 125, 0.16)',
+  },
+  glowBottom: {
+    position: 'absolute',
+    bottom: -80,
+    right: -50,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: 'rgba(18, 161, 95, 0.18)',
+  },
+  panel: {
+    marginTop: 10,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(153, 230, 196, 0.18)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 24,
+    alignItems: 'center',
   },
   brand: {
-    color: '#9bd7c1',
+    color: '#9de7c7',
     textAlign: 'center',
-    marginBottom: 14,
-    letterSpacing: 1,
-    fontSize: 14,
+    marginBottom: 8,
+    letterSpacing: 1.8,
+    fontSize: 13,
   },
   title: {
-    color: '#ffffff',
+    color: '#f3fff8',
     textAlign: 'center',
     fontWeight: '700',
   },
   subtitle: {
-    color: '#d1ddd8',
+    color: '#c5dfd4',
     textAlign: 'center',
     marginTop: 8,
-    marginBottom: 14,
-    fontSize: 14,
+    marginBottom: 16,
+    fontSize: 15,
   },
   pinBox: {
     alignSelf: 'center',
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    borderRadius: 22,
-    width: 250,
-    height: 44,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: 4,
   },
   pinText: {
-    color: '#f1fffa',
-    letterSpacing: 1,
+    color: '#e5fff2',
+    letterSpacing: 4,
     fontWeight: '700',
   },
   pinLabel: {
-    color: '#a9c6bc',
+    color: '#9ac4b3',
     textAlign: 'center',
     marginTop: 8,
-    marginBottom: 14,
+    marginBottom: 16,
     fontSize: 12,
+    letterSpacing: 1.1,
   },
   keypad: {
     alignSelf: 'center',
@@ -215,47 +280,24 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   key: {
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.26)',
+    borderColor: 'rgba(255,255,255,0.2)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   keyText: {
-    color: '#ffffff',
-    textShadowColor: 'rgba(0,0,0,0.35)',
-    textShadowRadius: 2,
-    fontWeight: '500',
-  },
-  emptyCell: {
-    width: 92,
-    height: 54,
-  },
-  secondaryActions: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: 10,
-  },
-  sideButton: {
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.26)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sideButtonText: {
-    color: '#ffffff',
-    fontSize: 36,
+    color: '#f3fff9',
     fontWeight: '600',
   },
   submitButton: {
     alignSelf: 'center',
     marginTop: 18,
     borderRadius: 26,
-    backgroundColor: '#0fa25b',
+    backgroundColor: '#15a963',
+    borderWidth: 1,
+    borderColor: 'rgba(191, 255, 223, 0.34)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -264,8 +306,50 @@ const styles = StyleSheet.create({
   },
   submitText: {
     color: '#e7fff2',
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '700',
     textAlign: 'center',
+    letterSpacing: 0.5,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 8, 6, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(177, 255, 216, 0.22)',
+    backgroundColor: '#0c2a20',
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+  },
+  modalTitle: {
+    color: '#f0fff8',
+    fontSize: 22,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  modalMessage: {
+    color: '#c8e7d9',
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  modalButton: {
+    marginTop: 16,
+    alignSelf: 'flex-end',
+    backgroundColor: '#16a05f',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  modalButtonText: {
+    color: '#edfff4',
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
 });

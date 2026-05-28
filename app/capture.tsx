@@ -34,6 +34,14 @@ export default function CaptureScreen() {
   const [isCapturing, setIsCapturing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCounting, setIsCounting] = useState(false);
+  const now = new Date();
+  const dateTimeLabel = now.toLocaleString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 
   const ringScale = timerAnimation.interpolate({
     inputRange: [0, 1],
@@ -195,29 +203,32 @@ export default function CaptureScreen() {
 
   return (
     <View style={styles.screen}>
-      <Pressable style={styles.backButton} onPress={() => router.back()}>
-        <Text style={styles.backText}>←</Text>
-      </Pressable>
+      <View style={styles.glowTop} />
+      <View style={styles.glowBottom} />
 
       <Text style={[styles.header, { fontSize: isTablet ? 44 : 30 }]}>
         {resolvedAction === 'check_in' ? 'REGISTRANDO ENTRADA' : 'REGISTRANDO SALIDA'}
       </Text>
       <Text style={styles.subHeader}>Empleado ID: {employeeId ?? '-'}</Text>
 
-      <View style={[styles.card, { width: isTablet ? 520 : 330, height: isTablet ? 360 : 320 }]}>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.timerRing,
-            {
-              borderColor: ringColor,
-              transform: [{ scale: ringScale }],
-            },
-          ]}
-        />
-        <View style={[styles.faceRing, { width: isTablet ? 250 : 220, height: isTablet ? 250 : 220, borderRadius: isTablet ? 125 : 110 }]}>
-          <CameraView ref={cameraRef} style={[styles.camera, { width: isTablet ? 238 : 210, height: isTablet ? 238 : 210, borderRadius: isTablet ? 119 : 105 }]} facing="front" />
+      <View style={[styles.card, { width: isTablet ? 540 : 340, height: isTablet ? 430 : 390 }]}>
+        <Text style={styles.datetimePill}>{dateTimeLabel}</Text>
+        <View style={[styles.faceFrame, { width: isTablet ? 290 : 250, height: isTablet ? 290 : 250, borderRadius: isTablet ? 145 : 125 }]}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.timerRing,
+              {
+                borderColor: ringColor,
+                transform: [{ scale: ringScale }],
+              },
+            ]}
+          />
+          <View style={[styles.faceRing, { width: isTablet ? 250 : 220, height: isTablet ? 250 : 220, borderRadius: isTablet ? 125 : 110 }]}>
+            <CameraView ref={cameraRef} style={[styles.camera, { width: isTablet ? 238 : 210, height: isTablet ? 238 : 210, borderRadius: isTablet ? 119 : 105 }]} facing="front" />
+          </View>
         </View>
+        <Text style={styles.hintText}>Centra el rostro. La captura se realiza automaticamente tras la cuenta regresiva.</Text>
       </View>
 
       <Text style={styles.statusText}>{status}</Text>
@@ -251,10 +262,28 @@ export default function CaptureScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#08221c',
+    backgroundColor: '#051812',
     alignItems: 'center',
-    paddingTop: 24,
+    paddingTop: 28,
     paddingHorizontal: 20,
+  },
+  glowTop: {
+    position: 'absolute',
+    top: -80,
+    left: -50,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: 'rgba(31, 199, 125, 0.15)',
+  },
+  glowBottom: {
+    position: 'absolute',
+    bottom: -100,
+    right: -70,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: 'rgba(18, 161, 95, 0.16)',
   },
   centered: {
     flex: 1,
@@ -269,43 +298,45 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 14,
   },
-  backButton: {
-    position: 'absolute',
-    left: 16,
-    top: 24,
-    zIndex: 2,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backText: {
-    color: '#fff',
-    fontSize: 22,
-    lineHeight: 24,
-  },
   header: {
     color: '#f3fff9',
     fontSize: 34,
     fontWeight: '700',
-    marginTop: 8,
+    marginTop: 12,
   },
   subHeader: {
     color: '#c5e3d8',
     marginTop: 6,
-    marginBottom: 20,
-    fontSize: 16,
+    marginBottom: 16,
+    fontSize: 15,
   },
   card: {
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    justifyContent: 'center',
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderColor: 'rgba(190,255,223,0.16)',
     overflow: 'visible',
+    paddingTop: 14,
+  },
+  datetimePill: {
+    color: '#e2fff1',
+    fontSize: 14,
+    marginBottom: 14,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  faceFrame: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(0,0,0,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   timerRing: {
     position: 'absolute',
@@ -323,11 +354,19 @@ const styles = StyleSheet.create({
   },
   camera: {
   },
+  hintText: {
+    marginTop: 16,
+    width: '84%',
+    color: '#c3ddd2',
+    textAlign: 'center',
+    fontSize: 13,
+    lineHeight: 18,
+  },
   statusText: {
     color: '#e9fff5',
     marginTop: 18,
     textAlign: 'center',
-    fontSize: 16,
+    fontSize: 15,
   },
   primaryButton: {
     backgroundColor: '#14a460',
