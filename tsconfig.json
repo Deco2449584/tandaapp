@@ -3,9 +3,8 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"],
+      "@/app/*": ["./app/*"]
     }
   },
   "include": [
@@ -14,4 +13,6 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ]
+  
 }
+
