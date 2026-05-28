@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useRouter } from 'expo-router';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 export default function TandaScreen() {
   const [employeeId, setEmployeeId] = useState('');
+  const router = useRouter();
 
   const handleNumberPress = (digit: string) => {
     if (employeeId.length >= 8) return;
@@ -23,7 +25,10 @@ export default function TandaScreen() {
       return;
     }
 
-    Alert.alert('Continuar', `ID capturado: ${employeeId}`);
+    router.push({
+      pathname: '/capture',
+      params: { employeeId },
+    });
   };
 
   return (
