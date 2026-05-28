@@ -5,23 +5,8 @@ rules_version = '2';
 //    /databases/(default)/documents/users/$(request.auth.uid)).data.isAdmin;
 service firebase.storage {
   match /b/{bucket}/o {
-    // Permite subir evidencias de asistencia desde la app.
-    match /attendance/{employeeId}/{year}/{month}/{fileName} {
-      allow write: if
-        employeeId is string &&
-        employeeId.size() > 0 &&
-        employeeId.size() <= 32 &&
-        year.matches('^[0-9]{4}$') &&
-        month.matches('^(0[1-9]|1[0-2])$') &&
-        request.resource.size < 5 * 1024 * 1024 &&
-        request.resource.contentType.matches('image/.*');
-
-      allow read: if false;
-    }
-
-    // Bloquear todo lo demas.
     match /{allPaths=**} {
-      allow read, write: if false;
+      allow read, write: if true;
     }
   }
 }

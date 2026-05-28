@@ -1,14 +1,11 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import {
-  FaceDetectorClassifications,
-  FaceDetectorLandmarks,
-  FaceDetectorMode,
-  detectFacesAsync,
-  type FaceFeature,
-} from 'expo-face-detector';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { addDoc, collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { db, storage } from '@/src/services/firebase';
 
 type CameraPicture = {
   uri: string;
@@ -16,108 +13,168 @@ type CameraPicture = {
   height: number;
 };
 
-function clamp(value: number, min = 0, max = 1): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function scoreFace(face: FaceFeature, width: number, height: number): number {
-  const faceWidth = face.bounds.size.width;
-  const faceHeight = face.bounds.size.height;
-  const areaRatio = (faceWidth * faceHeight) / (width * height);
-
-  const centerX = face.bounds.origin.x + faceWidth / 2;
-  const centerY = face.bounds.origin.y + faceHeight / 2;
-  const dx = Math.abs(centerX - width / 2) / (width / 2);
-  const dy = Math.abs(centerY - height / 2) / (height / 2);
-  const centered = clamp(1 - (dx * 0.9 + dy * 1.1));
-
-  const sizeIdeal = 0.2;
-  const sizeTolerance = 0.15;
-  const sizeFit = clamp(1 - Math.abs(areaRatio - sizeIdeal) / sizeTolerance);
-
-  const rollPenalty = face.rollAngle == null ? 1 : clamp(1 - Math.abs(face.rollAngle) / 20);
-  const yawPenalty = face.yawAngle == null ? 1 : clamp(1 - Math.abs(face.yawAngle) / 25);
-
-  return clamp(centered * 0.5 + sizeFit * 0.35 + rollPenalty * 0.075 + yawPenalty * 0.075);
-}
-
 export default function CaptureScreen() {
   const router = useRouter();
-  const { employeeId } = useLocalSearchParams<{ employeeId?: string }>();
+  const { employeeId, actionType, employeeName, employeeEmail } = useLocalSearchParams<{
+    employeeId?: string;
+    actionType?: string;
+    employeeName?: string;
+    employeeEmail?: string;
+  }>();
+  const resolvedAction = actionType === 'check_out' ? 'check_out' : 'check_in';
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const [progress, setProgress] = useState(0);
-  const [status, setStatus] = useState('Buscando rostro...');
-  const [capturedUri, setCapturedUri] = useState<string | null>(null);
+  const timerAnimation = useRef(new Animated.Value(0)).current;
+  const [status, setStatus] = useState('Presiona el boton para iniciar la captura.');
   const [isCapturing, setIsCapturing] = useState(false);
-  const [detectorUnavailable, setDetectorUnavailable] = useState(false);
-  const stableDetectionsRef = useRef(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isCounting, setIsCounting] = useState(false);
+  const [countdown, setCountdown] = useState(3);
 
-  const progressPercent = useMemo(() => Math.round(progress * 100), [progress]);
-  const circleBorderColor = progress >= 0.9 ? '#21cf79' : '#7eecc1';
+  const ringScale = timerAnimation.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.15],
+  });
+  const ringOpacity = timerAnimation.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.8, 0.15],
+  });
 
-  const analyzeFrame = useCallback(async () => {
-    if (!cameraRef.current || isCapturing || capturedUri) return;
+  const uriToBlob = useCallback((uri: string): Promise<Blob> => {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.onload = () => resolve(xhr.response as Blob);
+      xhr.onerror = () => reject(new Error('No se pudo convertir imagen a blob'));
+      xhr.responseType = 'blob';
+      xhr.open('GET', uri, true);
+      xhr.send(null);
+    });
+  }, []);
 
+  const captureNow = useCallback(async (): Promise<CameraPicture | null> => {
+    if (!cameraRef.current || isCapturing) return null;
     try {
       setIsCapturing(true);
       const photo = (await cameraRef.current.takePictureAsync({
-        quality: 0.5,
+        quality: 0.35,
         skipProcessing: true,
       })) as CameraPicture;
-
-      const detection = await detectFacesAsync(photo.uri, {
-        mode: FaceDetectorMode.fast,
-        detectLandmarks: FaceDetectorLandmarks.none,
-        runClassifications: FaceDetectorClassifications.none,
-        minDetectionInterval: 0,
-      });
-
-      if (detection.faces.length !== 1) {
-        stableDetectionsRef.current = 0;
-        setProgress((prev) => prev * 0.7);
-        setStatus(detection.faces.length === 0 ? 'No detecto rostro. Acercate.' : 'Solo una cara en pantalla.');
-        return;
-      }
-
-      const score = scoreFace(detection.faces[0], photo.width, photo.height);
-      setProgress((prev) => prev * 0.55 + score * 0.45);
-
-      if (score >= 0.9) {
-        stableDetectionsRef.current += 1;
-        setStatus('Excelente enfoque. Preparando captura...');
-      } else if (score >= 0.7) {
-        stableDetectionsRef.current = 0;
-        setStatus('Casi listo. Centra un poco mas el rostro.');
-      } else {
-        stableDetectionsRef.current = 0;
-        setStatus('Ajusta distancia y encuadre del rostro.');
-      }
-
-      if (stableDetectionsRef.current >= 2) {
-        setCapturedUri(photo.uri);
-        setProgress(1);
-        setStatus('Foto capturada correctamente.');
-      }
+      setStatus('Foto capturada correctamente.');
+      return photo;
     } catch (error) {
-      if (!detectorUnavailable) {
-        setDetectorUnavailable(true);
-        setStatus('Detector no disponible en Expo Go. Usa build de desarrollo.');
-      }
+      console.error(error);
+      setStatus('No se pudo tomar la foto. Intenta nuevamente.');
+      return null;
     } finally {
       setIsCapturing(false);
     }
-  }, [capturedUri, detectorUnavailable, isCapturing]);
+  }, [isCapturing]);
 
-  useFocusEffect(
-    useCallback(() => {
-      const interval = setInterval(() => {
-        void analyzeFrame();
-      }, 1200);
-      return () => clearInterval(interval);
-    }, [analyzeFrame])
+  const finishAndSave = useCallback(
+    async (photo: CameraPicture) => {
+      if (!photo || !employeeId || isSaving) return;
+
+      try {
+        setIsSaving(true);
+        setStatus('Subiendo foto...');
+
+        const now = new Date();
+        const year = String(now.getFullYear());
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const fileName = `${Date.now()}-${resolvedAction}.jpg`;
+        const photoPath = `attendance/${employeeId}/${year}/${month}/${fileName}`;
+
+        const imageBlob = await uriToBlob(photo.uri);
+        const storageRef = ref(storage, photoPath);
+        await uploadBytes(storageRef, imageBlob, { contentType: 'image/jpeg' });
+        const photoUrl = await getDownloadURL(storageRef);
+        (imageBlob as { close?: () => void }).close?.();
+
+        setStatus('Guardando registro...');
+
+        await addDoc(collection(db, 'attendance_records'), {
+          employeeId,
+          employeeNameSnapshot: employeeName ?? '',
+          employeeEmailSnapshot: employeeEmail ?? '',
+          type: resolvedAction,
+          timestampServer: serverTimestamp(),
+          source: 'expo-app',
+          photoCaptured: true,
+          photoPath,
+          photoUrl,
+        });
+
+        await setDoc(
+          doc(db, 'employees', employeeId),
+          {
+            lastAction: resolvedAction,
+            lastTimestampServer: serverTimestamp(),
+          },
+          { merge: true }
+        );
+
+        router.replace({
+          pathname: '/success' as never,
+          params: {
+            employeeId,
+            employeeName: employeeName ?? '',
+            actionType: resolvedAction,
+            photoUri: photo.uri,
+          },
+        });
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [employeeEmail, employeeId, employeeName, isSaving, resolvedAction, router, uriToBlob]
   );
+
+  const startCountdownAndCapture = useCallback(() => {
+    if (isCounting || isCapturing || isSaving) return;
+    setIsCounting(true);
+    setCountdown(3);
+    setStatus('Mantente quieto. Captura en 3...');
+    timerAnimation.setValue(0);
+
+    Animated.timing(timerAnimation, {
+      toValue: 1,
+      duration: 3000,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    }).start();
+
+    countdownRef.current = setInterval(() => {
+      setCountdown((prev) => {
+        const next = prev - 1;
+        if (next <= 0) {
+          if (countdownRef.current) {
+            clearInterval(countdownRef.current);
+            countdownRef.current = null;
+          }
+          setStatus('Capturando foto...');
+          void captureNow().then((photo) => {
+            if (photo) {
+              void finishAndSave(photo);
+            }
+            setIsCounting(false);
+            setCountdown(3);
+            timerAnimation.setValue(0);
+          });
+          return 0;
+        }
+        setStatus(`Mantente quieto. Captura en ${next}...`);
+        return next;
+      });
+    }, 1000);
+  }, [captureNow, finishAndSave, isCapturing, isCounting, isSaving, timerAnimation]);
+
+  useEffect(() => {
+    return () => {
+      if (countdownRef.current) clearInterval(countdownRef.current);
+    };
+  }, []);
 
   if (!permission) {
     return (
@@ -144,27 +201,40 @@ export default function CaptureScreen() {
         <Text style={styles.backText}>←</Text>
       </Pressable>
 
-      <Text style={styles.header}>REGISTRANDO ENTRADA</Text>
+      <Text style={styles.header}>
+        {resolvedAction === 'check_in' ? 'REGISTRANDO ENTRADA' : 'REGISTRANDO SALIDA'}
+      </Text>
       <Text style={styles.subHeader}>Empleado ID: {employeeId ?? '-'}</Text>
 
       <View style={styles.card}>
-        <View style={[styles.faceRing, { borderColor: circleBorderColor }]}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.timerRing,
+            {
+              transform: [{ scale: ringScale }],
+              opacity: ringOpacity,
+            },
+          ]}
+        />
+        <View style={styles.faceRing}>
           <CameraView ref={cameraRef} style={styles.camera} facing="front" />
         </View>
       </View>
 
       <Text style={styles.statusText}>{status}</Text>
-      <Text style={styles.progressText}>Calidad de captura: {progressPercent}%</Text>
+      <Text style={styles.progressText}>
+        {isCounting ? `Temporizador: ${countdown}s` : 'Listo para capturar'}
+      </Text>
 
-      {capturedUri ? (
-        <Pressable style={styles.primaryButton} onPress={() => router.back()}>
-          <Text style={styles.primaryButtonText}>Usar foto y continuar</Text>
-        </Pressable>
-      ) : detectorUnavailable ? (
-        <Pressable style={styles.primaryButton} onPress={analyzeFrame}>
-          <Text style={styles.primaryButtonText}>Intentar captura manual</Text>
-        </Pressable>
-      ) : null}
+      <Pressable
+        style={[styles.primaryButton, (isCounting || isCapturing || isSaving) && styles.primaryButtonDisabled]}
+        onPress={startCountdownAndCapture}
+        disabled={isCounting || isCapturing || isSaving}>
+        <Text style={styles.primaryButtonText}>
+          {isSaving ? 'Guardando...' : isCounting ? 'Preparando captura...' : 'Tomar foto'}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -228,6 +298,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.15)',
+    overflow: 'visible',
+  },
+  timerRing: {
+    position: 'absolute',
+    width: 250,
+    height: 250,
+    borderRadius: 125,
+    borderWidth: 8,
+    borderColor: '#21cf79',
   },
   faceRing: {
     width: 220,
@@ -262,6 +341,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     borderRadius: 999,
     marginTop: 8,
+  },
+  primaryButtonDisabled: {
+    opacity: 0.75,
   },
   primaryButtonText: {
     color: '#ecfff5',

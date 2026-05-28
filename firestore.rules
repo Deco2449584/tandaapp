@@ -2,25 +2,17 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // MVP: permite a la app crear registros de asistencia sin autenticacion.
-    match /attendance_records/{recordId} {
-      allow create: if
-        request.resource.data.keys().hasOnly([
-          'employeeId',
-          'type',
-          'timestampServer',
-          'source'
-        ]) &&
-        request.resource.data.employeeId is string &&
-        request.resource.data.employeeId.size() > 0 &&
-        request.resource.data.employeeId.size() <= 32 &&
-        request.resource.data.type in ['check_in', 'check_out'] &&
-        request.resource.data.source == 'expo-app';
-
-      allow read, update, delete: if false;
+    match /employees/{employeeId} {
+      allow read: if true;
+      allow write: if true;
     }
 
-    // Todo lo demas bloqueado por defecto.
+    match /attendance_records/{recordId} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,10 +1,44 @@
-import { useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { setDoc } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { db } from '@/src/services/firebase';
+
+const TEST_EMPLOYEE = {
+  id: '12345',
+  name: 'Empleado Test',
+  email: 'test@tanda.local',
+  active: true,
+  lastAction: 'check_out' as const,
+};
 
 export default function TandaScreen() {
-  const [employeeId, setEmployeeId] = useState('');
+  const [employeeId, setEmployeeId] = useState(TEST_EMPLOYEE.id);
+  const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+
+  useEffect(() => {
+    const seedTestEmployee = async () => {
+      try {
+        await setDoc(
+          doc(db, 'employees', TEST_EMPLOYEE.id),
+          {
+            name: TEST_EMPLOYEE.name,
+            email: TEST_EMPLOYEE.email,
+            active: TEST_EMPLOYEE.active,
+            lastAction: TEST_EMPLOYEE.lastAction,
+          },
+          { merge: true }
+        );
+      } catch (error) {
+        console.error('No se pudo crear empleado de prueba', error);
+      }
+    };
+
+    void seedTestEmployee();
+  }, []);
 
   const handleNumberPress = (digit: string) => {
     if (employeeId.length >= 8) return;
@@ -19,16 +53,51 @@ export default function TandaScreen() {
     setEmployeeId('');
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!employeeId) {
       Alert.alert('ID requerido', 'Por favor ingresa tu ID de empleado.');
       return;
     }
 
-    router.push({
-      pathname: '/capture',
-      params: { employeeId },
-    });
+    try {
+      setIsLoading(true);
+      const cleanId = employeeId.trim();
+      const employeeRef = doc(db, 'employees', cleanId);
+      const employeeSnap = await getDoc(employeeRef);
+
+      if (!employeeSnap.exists()) {
+        Alert.alert('Usuario no registrado', 'El codigo ingresado no existe en la base de empleados.');
+        return;
+      }
+
+      const employeeData = employeeSnap.data() as {
+        name?: string;
+        email?: string;
+        active?: boolean;
+        lastAction?: 'check_in' | 'check_out';
+      };
+      if (employeeData.active === false) {
+        Alert.alert('Usuario inactivo', 'Este empleado esta inactivo. Contacta al administrador.');
+        return;
+      }
+
+      const actionType = employeeData.lastAction === 'check_in' ? 'check_out' : 'check_in';
+
+      router.push({
+        pathname: '/capture' as never,
+        params: {
+          employeeId: cleanId,
+          actionType,
+          employeeName: employeeData.name ?? '',
+          employeeEmail: employeeData.email ?? '',
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      Alert.alert('Error', 'No se pudo validar el empleado. Intenta nuevamente.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -64,8 +133,8 @@ export default function TandaScreen() {
         </Pressable>
       </View>
 
-      <Pressable style={styles.submitButton} onPress={handleSubmit}>
-        <Text style={styles.submitText}>INGRESAR ✓</Text>
+      <Pressable style={[styles.submitButton, isLoading && styles.submitButtonDisabled]} onPress={() => void handleSubmit()}>
+        {isLoading ? <ActivityIndicator color="#e7fff2" /> : <Text style={styles.submitText}>INGRESAR ✓</Text>}
       </Pressable>
     </View>
   );
@@ -179,6 +248,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#0fa25b',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  submitButtonDisabled: {
+    opacity: 0.7,
   },
   submitText: {
     color: '#e7fff2',
